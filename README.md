@@ -60,14 +60,16 @@ export SIGNING_KEY_PASSWORD=your_key_password
 
 ## CI / CD
 
-Pushing a version tag triggers a GitHub Actions workflow that builds a signed APK and publishes it as a GitHub Release automatically.
+Every push to `main` builds a signed Release APK and uploads it to the workflow run's **Artifacts**. You can also run **Build & Release APK** manually from the Actions tab.
+
+Pushing a version tag builds the same signed APK and publishes it as a GitHub Release automatically.
 
 ```bash
 git tag v1.2.3
 git push origin v1.2.3
 ```
 
-The tag format `vMAJOR.MINOR.PATCH` is used to derive `versionName` and `versionCode` automatically.
+Version tags use `vMAJOR.MINOR.PATCH`, with minor and patch values below 100. Builds from `main` use the nearest version tag's version code and append the short commit SHA to the display version.
 
 Required repository secrets:
 

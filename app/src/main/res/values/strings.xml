@@ -109,4 +109,42 @@
     <!-- Permissions -->
     <string name="permission_notification_rationale">Enable notifications so we can remind you to exercise throughout the day.</string>
     <string name="permission_open_settings">Open Settings</string>
+    <string name="settings_reminder_mode">Reminder style</string>
+    <string name="reminder_mode_silent">Silent notification</string>
+    <string name="reminder_mode_vibrate">Notification with vibration</string>
+    <string name="reminder_mode_sound">Notification with sound</string>
+    <string name="permission_allow_notifications">Allow notifications</string>
+    <string name="settings_reminders_off">Off</string>
+    <string name="exercise_paused">Paused</string>
+    <string name="home_today_heading">Today</string>
+    <string name="home_session_title">Guided training</string>
+    <string name="home_session_summary">%1$d reps · %2$d min %3$02d sec</string>
+    <string name="training_title">Training</string>
+    <string name="training_relax_hint">Breathe normally and release the muscles.</string>
+    <string name="training_contract_hint">Gently lift the pelvic floor.</string>
+    <string name="training_finished">Session complete</string>
+    <string name="training_elapsed">Elapsed time</string>
+    <string name="settings_heading">Settings</string>
+    <string name="stats_heading">Your progress</string>
+    <string name="settings_night_enabled">Silence during quiet hours</string>
+    <plurals name="stats_streak_days">
+        <item quantity="one">%d day</item>
+        <item quantity="other">%d days</item>
+    </plurals>
+    <string name="stats_previous_month">Prev</string>
+    <string name="stats_next_month">Next</string>
+    <string name="stats_day_count">%1$s · %2$d reps</string>
+    <string name="stats_expanded">Expanded</string>
+    <string name="stats_collapsed">Collapsed</string>
+    <string name="stats_unlocked">Unlocked</string>
+    <string name="stats_locked">Locked</string>
+    <string name="settings_reminders">Reminders</string>
+    <string name="settings_reminder_start">Daily start time</string>
+    <string name="settings_every_minutes">Every %1$d min</string>
+    <string name="reminder_mode_heads_up">Top banner</string>
+    <string name="settings_heads_up_hint">The banner can appear briefly at the top of the screen. Android controls its shape, sound and visibility.</string>
+    <string name="training_get_ready">Get ready</string>
+    <string name="training_prepare_relax">Get ready to relax</string>
+    <string name="training_started">Start training</string>
+    <string name="settings_open_channel">Open this notification channel</string>
 </resources>

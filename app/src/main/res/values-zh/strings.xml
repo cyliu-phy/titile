@@ -3,7 +3,7 @@
 
     <!-- Bottom navigation -->
     <string name="nav_home">主页</string>
-    <string name="nav_exercise">提肛</string>
+    <string name="nav_exercise">训练</string>
     <string name="nav_stats">统计</string>
     <string name="nav_settings">设置</string>
 
@@ -109,4 +109,41 @@
     <!-- Permissions -->
     <string name="permission_notification_rationale">开启通知权限，以便全天提醒您进行训练。</string>
     <string name="permission_open_settings">打开设置</string>
+    <string name="settings_reminder_mode">提醒方式</string>
+    <string name="reminder_mode_silent">仅通知栏</string>
+    <string name="reminder_mode_vibrate">通知栏与震动</string>
+    <string name="reminder_mode_sound">通知栏与声音</string>
+    <string name="permission_allow_notifications">允许通知</string>
+    <string name="settings_reminders_off">关闭提醒</string>
+    <string name="exercise_paused">已暂停</string>
+    <string name="home_today_heading">今日</string>
+    <string name="home_session_title">引导训练</string>
+    <string name="home_session_summary">%1$d 次 · %2$d 分 %3$02d 秒</string>
+    <string name="training_title">训练</string>
+    <string name="training_relax_hint">自然呼吸，放松盆底肌。</string>
+    <string name="training_contract_hint">轻轻向上收紧盆底肌。</string>
+    <string name="training_finished">训练完成</string>
+    <string name="training_elapsed">已用时</string>
+    <string name="settings_heading">设置</string>
+    <string name="stats_heading">训练统计</string>
+    <string name="settings_night_enabled">在免打扰时段暂停提醒</string>
+    <plurals name="stats_streak_days">
+        <item quantity="other">%d 天</item>
+    </plurals>
+    <string name="stats_previous_month">上月</string>
+    <string name="stats_next_month">下月</string>
+    <string name="stats_day_count">%1$s · %2$d 次</string>
+    <string name="stats_expanded">已展开</string>
+    <string name="stats_collapsed">已折叠</string>
+    <string name="stats_unlocked">已解锁</string>
+    <string name="stats_locked">未解锁</string>
+    <string name="settings_reminders">提醒</string>
+    <string name="settings_reminder_start">每日开始时间</string>
+    <string name="settings_every_minutes">每 %1$d 分钟</string>
+    <string name="reminder_mode_heads_up">顶部横幅</string>
+    <string name="settings_heads_up_hint">提醒可短暂显示在屏幕顶部。横幅的形状、声音和显示由 Android 系统控制。</string>
+    <string name="training_get_ready">准备开始</string>
+    <string name="training_prepare_relax">准备放松</string>
+    <string name="training_started">开始训练</string>
+    <string name="settings_open_channel">管理此通知通道</string>
 </resources>

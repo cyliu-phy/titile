@@ -1,5 +1,6 @@
 package cc.cyliu.kegels.ui.exercise
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cc.cyliu.kegels.data.model.ExerciseConfig
@@ -12,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -20,14 +22,21 @@ enum class Phase { CONTRACT, RELAX }
 
 sealed class SessionState {
     object Idle : SessionState()
-    data class Running(val currentCount: Int, val phase: Phase) : SessionState()
-    data class Paused(val currentCount: Int) : SessionState()
+    object Saving : SessionState()
+    data class Preparing(val seconds: Int) : SessionState()
+    data class Running(val currentCount: Int, val phase: Phase, val timing: PhaseTiming) : SessionState()
+    data class Paused(val currentCount: Int, val phase: Phase, val progress: Float) : SessionState()
     data class Completed(val totalCount: Int, val durationSeconds: Long) : SessionState()
+}
+
+data class PhaseTiming(val endsAtMs: Long, val durationMs: Long) {
+    fun progressAt(nowMs: Long): Float =
+        (1f - (endsAtMs - nowMs).toFloat() / durationMs).coerceIn(0f, 1f)
 }
 
 @HiltViewModel
 class ExerciseViewModel @Inject constructor(
-    exerciseConfigRepository: ExerciseConfigRepository,
+    private val exerciseConfigRepository: ExerciseConfigRepository,
     private val sessionRepository: SessionRepository
 ) : ViewModel() {
 
@@ -42,97 +51,118 @@ class ExerciseViewModel @Inject constructor(
 
     private var sessionJob: Job? = null
     private var tickerJob: Job? = null
-    private var pausedCount: Int = 0
-    private var sessionStartTime: Long = 0L
-    private var sessionPlannedCount: Int = 0
+    var sessionConfig = ExerciseConfig()
+        private set
+
+    private var sessionStartTime = 0L
+    private var activeSince = 0L
+    private var accumulatedActiveMs = 0L
+    private var remainingPhaseMs = 0L
 
     fun start() {
-        if (_sessionState.value !is SessionState.Idle) return
+        if (_sessionState.value != SessionState.Idle) return
+        _sessionState.value = SessionState.Preparing(3)
+        sessionJob = viewModelScope.launch {
+            val latestConfig = exerciseConfigRepository.config.first()
+            for (seconds in 3 downTo 1) {
+                _sessionState.value = SessionState.Preparing(seconds)
+                delay(1_000)
+            }
+            startSession(latestConfig)
+        }
+    }
+
+    fun cancelPreparation() {
+        if (_sessionState.value !is SessionState.Preparing) return
+        sessionJob?.cancel()
+        _sessionState.value = SessionState.Idle
+    }
+
+    private fun startSession(latestConfig: ExerciseConfig) {
         sessionStartTime = System.currentTimeMillis()
-        sessionPlannedCount = config.value.totalKegels
+        sessionConfig = latestConfig
+        accumulatedActiveMs = 0L
         _elapsedSeconds.value = 0L
-        startTicker()
-        launchSession(startCount = 0)
+        launchSession(0, Phase.RELAX, sessionConfig.intervalMs - sessionConfig.intervalMs / 2)
     }
 
     fun pause() {
         val current = _sessionState.value as? SessionState.Running ?: return
-        pausedCount = current.currentCount
+        val now = SystemClock.elapsedRealtime()
+        remainingPhaseMs = (current.timing.endsAtMs - now).coerceAtLeast(0L)
+        freezeClock(now)
         sessionJob?.cancel()
-        tickerJob?.cancel()
-        _sessionState.value = SessionState.Paused(pausedCount)
+        _sessionState.value = SessionState.Paused(current.currentCount, current.phase, current.timing.progressAt(now))
     }
 
     fun resume() {
-        if (_sessionState.value !is SessionState.Paused) return
-        startTicker()
-        launchSession(startCount = pausedCount)
+        val paused = _sessionState.value as? SessionState.Paused ?: return
+        launchSession(paused.currentCount, paused.phase, remainingPhaseMs)
     }
 
     fun stop() {
-        val count = when (val s = _sessionState.value) {
-            is SessionState.Running -> s.currentCount
-            is SessionState.Paused -> s.currentCount
-            else -> return  // already completed or idle — no-op
+        val count = when (val state = _sessionState.value) {
+            is SessionState.Running -> {
+                freezeClock(SystemClock.elapsedRealtime())
+                state.currentCount
+            }
+            is SessionState.Paused -> state.currentCount
+            else -> return
         }
         sessionJob?.cancel()
-        tickerJob?.cancel()
-        val endTime = System.currentTimeMillis()
-        viewModelScope.launch {
-            sessionRepository.logSession(
-                startTimeMs = sessionStartTime,
-                endTimeMs = endTime,
-                plannedCount = sessionPlannedCount,
-                completedCount = count
-            )
-        }
-        val duration = (endTime - sessionStartTime) / 1000
-        _sessionState.value = SessionState.Completed(count, duration)
+        finish(count)
     }
 
-    fun reset() {
-        sessionJob?.cancel()
+    private fun freezeClock(now: Long) {
         tickerJob?.cancel()
-        _sessionState.value = SessionState.Idle
-        _elapsedSeconds.value = 0L
+        accumulatedActiveMs += now - activeSince
+        _elapsedSeconds.value = accumulatedActiveMs / 1_000L
     }
 
-    private fun startTicker() {
-        tickerJob?.cancel()
+    private fun launchSession(startCount: Int, startPhase: Phase, firstPhaseMs: Long) {
+        activeSince = SystemClock.elapsedRealtime()
         tickerJob = viewModelScope.launch {
             while (true) {
-                delay(1_000L)
-                _elapsedSeconds.value++
+                val activeMs = accumulatedActiveMs + SystemClock.elapsedRealtime() - activeSince
+                _elapsedSeconds.value = activeMs / 1_000L
+                delay(1_000L - activeMs % 1_000L)
             }
+        }
+
+        sessionJob = viewModelScope.launch {
+            val halfIntervalMs = sessionConfig.intervalMs / 2
+            var currentCount = startCount
+            var phase = startPhase
+            var phaseDuration = firstPhaseMs
+
+            while (currentCount < sessionConfig.totalKegels) {
+                val fullDuration = if (phase == Phase.CONTRACT) halfIntervalMs else sessionConfig.intervalMs - halfIntervalMs
+                val timing = PhaseTiming(SystemClock.elapsedRealtime() + phaseDuration, fullDuration)
+                _sessionState.value = SessionState.Running(currentCount, phase, timing)
+                delay(phaseDuration)
+                if (phase == Phase.CONTRACT) currentCount++
+                phase = if (phase == Phase.CONTRACT) Phase.RELAX else Phase.CONTRACT
+                phaseDuration = if (phase == Phase.CONTRACT) {
+                    halfIntervalMs
+                } else {
+                    sessionConfig.intervalMs - halfIntervalMs
+                }
+            }
+
+            freezeClock(SystemClock.elapsedRealtime())
+            finish(currentCount)
         }
     }
 
-    private fun launchSession(startCount: Int) {
-        sessionJob?.cancel()
-        sessionJob = viewModelScope.launch {
-            val cfg = config.value
-            val totalKegels = cfg.totalKegels
-            val intervalMs = cfg.intervalMs
-            var currentCount = startCount
-
-            while (currentCount < totalKegels) {
-                _sessionState.value = SessionState.Running(currentCount, Phase.CONTRACT)
-                delay(intervalMs / 2)
-                _sessionState.value = SessionState.Running(currentCount, Phase.RELAX)
-                delay(intervalMs / 2)
-                currentCount++
-            }
-
-            tickerJob?.cancel()
-            val endTime = System.currentTimeMillis()
-            sessionRepository.logSession(
-                startTimeMs = sessionStartTime,
-                endTimeMs = endTime,
-                plannedCount = sessionPlannedCount,
-                completedCount = totalKegels
-            )
-            val duration = (endTime - sessionStartTime) / 1000
-            _sessionState.value = SessionState.Completed(totalKegels, duration)
+    private fun finish(count: Int) {
+        val startTime = sessionStartTime
+        val endTime = System.currentTimeMillis()
+        val plannedCount = sessionConfig.totalKegels
+        val duration = _elapsedSeconds.value
+        _sessionState.value = SessionState.Saving
+        viewModelScope.launch {
+            sessionRepository.logSession(startTime, endTime, plannedCount, count, duration)
+            _sessionState.value = SessionState.Completed(count, duration)
         }
     }
 }

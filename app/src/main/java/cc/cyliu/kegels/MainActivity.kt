@@ -1,19 +1,36 @@
 package cc.cyliu.kegels
 
-import android.Manifest
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -21,27 +38,29 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -50,6 +69,13 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cc.cyliu.kegels.ui.exercise.CompletionScreen
 import cc.cyliu.kegels.ui.exercise.ExerciseScreen
+import cc.cyliu.kegels.ui.exercise.Phase
+import cc.cyliu.kegels.ui.exercise.ExerciseViewModel
+import cc.cyliu.kegels.ui.exercise.SessionState
+import cc.cyliu.kegels.ui.components.StudioInk
+import cc.cyliu.kegels.ui.components.StudioGreen
+import cc.cyliu.kegels.ui.components.StudioBlue
+import cc.cyliu.kegels.ui.components.StudioPink
 import cc.cyliu.kegels.ui.home.HomeScreen
 import cc.cyliu.kegels.ui.onboarding.OnboardingScreen
 import cc.cyliu.kegels.ui.settings.SettingsScreen
@@ -59,7 +85,6 @@ import cc.cyliu.kegels.data.datastore.dataStore
 import cc.cyliu.kegels.ui.theme.Kegels_ktTheme
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
@@ -115,16 +140,19 @@ fun AppRoot(viewModel: AppViewModel = hiltViewModel()) {
 sealed class Screen(
     val route: String,
     val labelRes: Int,
-    val icon: @Composable (contentDescription: String) -> Unit
+    val icon: @Composable () -> Unit
 ) {
     object Home : Screen("home", R.string.nav_home,
-        { desc -> Icon(Icons.Filled.Home, contentDescription = desc) })
+        { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.size(22.dp)) })
     object Exercise : Screen("exercise", R.string.nav_exercise,
-        { desc -> Icon(painterResource(R.drawable.ic_fitness_center), contentDescription = desc) })
+        { Icon(painterResource(R.drawable.ic_training_bloom), contentDescription = null, modifier = Modifier.size(22.dp)) }) {
+        const val pattern = "exercise?start={start}"
+        const val startRoute = "exercise?start=true"
+    }
     object Stats : Screen("stats", R.string.nav_stats,
-        { desc -> Icon(painterResource(R.drawable.ic_show_chart), contentDescription = desc) })
+        { Icon(painterResource(R.drawable.ic_show_chart), contentDescription = null, modifier = Modifier.size(22.dp)) })
     object Settings : Screen("settings", R.string.nav_settings,
-        { desc -> Icon(Icons.Filled.Settings, contentDescription = desc) })
+        { Icon(Icons.Filled.Settings, contentDescription = null, modifier = Modifier.size(22.dp)) })
 }
 
 private val bottomNavScreens = listOf(
@@ -134,83 +162,148 @@ private val bottomNavScreens = listOf(
     Screen.Settings,
 )
 
+private fun NavController.openTab(screen: Screen) {
+    navigate(screen.route) {
+        popUpTo(Screen.Home.route) { saveState = true }
+        launchSingleTop = true
+        // The root can be associated with the tab just popped by saveState.
+        restoreState = screen != Screen.Home
+    }
+}
+
 @Composable
 fun KagelApp() {
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
 
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val exerciseViewModel = navBackStackEntry
+        ?.takeIf { it.destination.route == Screen.Exercise.pattern }
+        ?.let { hiltViewModel<ExerciseViewModel>(it) }
+    val exerciseState = exerciseViewModel?.sessionState?.collectAsStateWithLifecycle()?.value
+    val immersive = exerciseState != null && exerciseState != SessionState.Idle
+    val phase = when (val state = exerciseState) {
+        is SessionState.Running -> state.phase
+        is SessionState.Paused -> state.phase
+        else -> Phase.RELAX
+    }
+    val immersiveColor = if (phase == Phase.RELAX) StudioBlue else StudioPink
+    val focused = immersive || currentDestination?.route?.startsWith("completion/") == true
 
-    val rationaleMsg = stringResource(R.string.permission_notification_rationale)
-    val openSettingsLabel = stringResource(R.string.permission_open_settings)
-
-    // Fallback permission request (for users who somehow reach main app without onboarding)
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { isGranted ->
-        if (!isGranted) {
-            scope.launch {
-                val result = snackbarHostState.showSnackbar(
-                    message = rationaleMsg,
-                    actionLabel = openSettingsLabel,
-                    duration = SnackbarDuration.Long
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                    )
-                }
+    val view = LocalView.current
+    val window = (view.context as? ComponentActivity)?.window
+    DisposableEffect(window, immersive) {
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val previousBehavior = controller?.systemBarsBehavior
+        if (immersive && controller != null) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (immersive && controller != null && previousBehavior != null) {
+                controller.systemBarsBehavior = previousBehavior
+                controller.show(WindowInsetsCompat.Type.systemBars())
             }
         }
     }
-    LaunchedEffect(Unit) {
-        if (ContextCompat.checkSelfPermission(
-                context, Manifest.permission.POST_NOTIFICATIONS
-            ) != PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    val useDarkSystemIcons = immersive || !isSystemInDarkTheme()
+    SideEffect {
+        window?.let { window ->
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = useDarkSystemIcons
+                isAppearanceLightNavigationBars = useDarkSystemIcons
+            }
         }
     }
 
+    val sceneColor by animateColorAsState(
+        if (immersive) immersiveColor else MaterialTheme.colorScheme.background,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "training background"
+    )
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        containerColor = sceneColor,
         bottomBar = {
-            NavigationBar {
-                bottomNavScreens.forEach { screen ->
-                    NavigationBarItem(
-                        icon = { screen.icon(stringResource(screen.labelRes)) },
-                        label = { Text(stringResource(screen.labelRes)) },
-                        selected = currentDestination?.hierarchy?.any { it.route == screen.route } == true,
-                        onClick = {
-                            navController.navigate(screen.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+            AnimatedVisibility(
+                visible = !focused,
+                enter = fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 },
+                exit = fadeOut(tween(120)) + slideOutVertically(tween(200)) { it / 3 }
+            ) {
+                Surface(
+                    modifier = Modifier.navigationBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(27.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().selectableGroup().padding(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        bottomNavScreens.forEach { screen ->
+                            val selected = currentDestination?.hierarchy?.any {
+                                it.route == if (screen == Screen.Exercise) Screen.Exercise.pattern else screen.route
+                            } == true
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(22.dp),
+                                color = if (selected) StudioGreen else Color.Transparent,
+                                contentColor = if (selected) StudioInk else MaterialTheme.colorScheme.onSurface
+                            ) {
+                                Column(
+                                    modifier = Modifier.selectable(
+                                        selected = selected,
+                                        role = Role.Tab,
+                                        enabled = !focused,
+                                        onClick = { if (!selected) navController.openTab(screen) }
+                                    ).heightIn(min = 56.dp).padding(vertical = 5.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    screen.icon()
+                                    Text(stringResource(screen.labelRes), style = MaterialTheme.typography.labelMedium)
                                 }
-                                launchSingleTop = true
-                                restoreState = true
                             }
                         }
-                    )
+                    }
                 }
             }
         }
     ) { innerPadding ->
+        val layoutDirection = LocalLayoutDirection.current
+        val topInset by animateDpAsState(innerPadding.calculateTopPadding(), tween(230), label = "top inset")
+        val bottomInset by animateDpAsState(innerPadding.calculateBottomPadding(), tween(230), label = "bottom inset")
         NavHost(
             navController = navController,
             startDestination = Screen.Home.route,
-            modifier = Modifier.padding(innerPadding)
+            modifier = Modifier.padding(
+                start = innerPadding.calculateStartPadding(layoutDirection),
+                end = innerPadding.calculateEndPadding(layoutDirection),
+                top = topInset,
+                bottom = bottomInset
+            ),
+            enterTransition = { fadeIn(tween(160)) },
+            exitTransition = { fadeOut(tween(120)) }
         ) {
             composable(Screen.Home.route) {
-                HomeScreen(navController = navController)
+                HomeScreen(
+                    onStartExercise = {
+                        navController.navigate(Screen.Exercise.startRoute) { launchSingleTop = true }
+                    },
+                    onOpenStatistics = { navController.openTab(Screen.Stats) },
+                    onOpenReminders = { navController.openTab(Screen.Settings) }
+                )
             }
-            composable(Screen.Exercise.route) {
-                ExerciseScreen(navController = navController)
+            composable(
+                route = Screen.Exercise.pattern,
+                arguments = listOf(navArgument("start") {
+                    type = NavType.BoolType
+                    defaultValue = false
+                })
+            ) { entry ->
+                ExerciseScreen(
+                    navController = navController,
+                    autoStart = entry.arguments?.getBoolean("start") == true
+                )
             }
             composable(Screen.Stats.route) {
                 StatsScreen()

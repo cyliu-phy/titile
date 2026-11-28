@@ -16,6 +16,8 @@ object ExercisePreferences {
 }
 
 object NotificationPreferences {
+    val REMINDER_START_MINUTE_OF_DAY = intPreferencesKey("reminder_start_minute_of_day")
+    val REMINDER_MODE = stringPreferencesKey("reminder_mode")
     val REMINDER_INTERVAL_MINUTES = intPreferencesKey("reminder_interval_minutes")
     val NIGHT_MODE_ENABLED = booleanPreferencesKey("night_mode_enabled")
     val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")

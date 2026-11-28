@@ -2,8 +2,6 @@ package cc.cyliu.kegels
 
 import android.app.Application
 import android.app.LocaleManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.os.Build
 import android.os.LocaleList
 import java.util.Locale
@@ -13,6 +11,11 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import cc.cyliu.kegels.data.datastore.AppPreferences
 import dagger.hilt.android.HiltAndroidApp
+import cc.cyliu.kegels.notifications.NotificationScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import javax.inject.Inject
@@ -26,6 +29,11 @@ class KagelApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var dataStore: DataStore<Preferences>
 
+    @Inject
+    lateinit var scheduler: javax.inject.Provider<NotificationScheduler>
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -34,7 +42,7 @@ class KagelApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         applyLanguagePreference()
-        createNotificationChannel()
+        appScope.launch { scheduler.get().observeSchedule() }
     }
 
     /**
@@ -61,18 +69,4 @@ class KagelApplication : Application(), Configuration.Provider {
         }
     }
 
-    private fun createNotificationChannel() {
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            getString(R.string.notification_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = getString(R.string.notification_channel_desc)
-        }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
-
-    companion object {
-        const val CHANNEL_ID = "kegel_reminder"
-    }
 }

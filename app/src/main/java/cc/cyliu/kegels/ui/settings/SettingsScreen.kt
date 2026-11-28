@@ -1,5 +1,8 @@
 package cc.cyliu.kegels.ui.settings
 
+import android.Manifest
+import android.content.Intent
+import android.provider.Settings
 import android.app.Activity
 import android.app.LocaleManager
 import android.content.res.Configuration
@@ -8,21 +11,22 @@ import android.os.LocaleList
 import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,9 +34,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -42,11 +49,12 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,14 +64,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import cc.cyliu.kegels.data.repository.ReminderMode
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.cyliu.kegels.R
+import cc.cyliu.kegels.notifications.ensureReminderChannel
+import cc.cyliu.kegels.ui.components.StudioHeading
+import cc.cyliu.kegels.ui.components.StudioBlue
+import cc.cyliu.kegels.ui.components.StudioGreen
+import cc.cyliu.kegels.ui.components.StudioInk
+import cc.cyliu.kegels.ui.components.StudioPink
+import cc.cyliu.kegels.ui.components.StudioYellow
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
@@ -77,6 +97,15 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val currentLanguage by viewModel.currentLanguage.collectAsStateWithLifecycle()
     val backupUiState by viewModel.backupUiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    var notificationsAllowed by remember { mutableStateOf(false) }
+    LifecycleResumeEffect(context) {
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+        onPauseOrDispose { }
+    }
+    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsAllowed = NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -95,14 +124,16 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     var kpm by rememberSaveable(config.kegelsPerMinute) { mutableIntStateOf(config.kegelsPerMinute) }
     var total by rememberSaveable(config.totalKegels) { mutableIntStateOf(config.totalKegels) }
 
-    // Custom interval text state
-    val intervalKey = when (notifSettings.intervalMinutes) {
-        30 -> "30"; 60 -> "60"; 120 -> "120"; else -> "custom"
+    val savedInterval = notifSettings.intervalMinutes
+    var intervalKey by rememberSaveable(savedInterval) {
+        mutableStateOf(if (savedInterval in listOf(0, 30, 60, 120)) savedInterval.toString() else "custom")
     }
-    var customText by rememberSaveable { mutableStateOf(
-        if (notifSettings.intervalMinutes !in listOf(30, 60, 120))
-            notifSettings.intervalMinutes.toString() else ""
-    ) }
+    var customText by rememberSaveable(savedInterval) {
+        mutableStateOf(if (savedInterval in listOf(0, 30, 60, 120)) "" else savedInterval.toString())
+    }
+
+    var openPanel by rememberSaveable { mutableStateOf<SettingsPanel?>(null) }
+    var showReminderStart by rememberSaveable { mutableStateOf(false) }
 
     // Time picker visibility
     var showStartPicker by remember { mutableStateOf(false) }
@@ -138,6 +169,18 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
         }
     }
 
+    if (showReminderStart) {
+        TimePickerDialog(
+            initialHour = notifSettings.startTime.hour,
+            initialMinute = notifSettings.startTime.minute,
+            onConfirm = { hour, minute ->
+                showReminderStart = false
+                viewModel.saveReminderStart(hour, minute)
+            },
+            onDismiss = { showReminderStart = false }
+        )
+    }
+
     // Time picker dialogs
     if (showStartPicker) {
         TimePickerDialog(
@@ -167,257 +210,373 @@ fun SettingsScreen(viewModel: SettingsViewModel = hiltViewModel()) {
     val durationMin = (durationSec / 60).toInt()
     val durationRemSec = (durationSec % 60).toInt()
 
-    Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+    openPanel?.let { panel ->
+        key(panel) {
+            ModalBottomSheet(
+                onDismissRequest = { openPanel = panel.parent },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        .padding(start = 22.dp, end = 22.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(stringResource(panel.title), style = MaterialTheme.typography.headlineMedium)
+                    when (panel) {
+                        SettingsPanel.Training -> {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(stringResource(R.string.settings_kegels_per_minute), style = MaterialTheme.typography.bodyLarge)
+                                Text("$kpm", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Slider(
+                                value = kpm.toFloat(), onValueChange = { kpm = it.roundToInt() },
+                                valueRange = 10f..120f, steps = 21, modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Spacer(Modifier.height(4.dp))
+
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(stringResource(R.string.settings_total_kegels), style = MaterialTheme.typography.bodyLarge)
+                                Text("$total", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+                            }
+                            Slider(
+                                value = total.toFloat(), onValueChange = { total = it.roundToInt() },
+                                valueRange = 10f..300f, steps = 28, modifier = Modifier.fillMaxWidth()
+                            )
+
+                            Text(
+                                text = stringResource(R.string.session_duration_fmt, durationMin, durationRemSec),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Button(onClick = { viewModel.saveConfig(kpm, total); openPanel = null }, modifier = Modifier.fillMaxWidth()) {
+                                Text(stringResource(R.string.settings_save))
+                            }
+                        }
+                        SettingsPanel.Quiet -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(stringResource(R.string.settings_night_enabled), style = MaterialTheme.typography.bodyLarge)
+                                Switch(
+                                    checked = notifSettings.nightModeEnabled,
+                                    onCheckedChange = { enabled ->
+                                        viewModel.saveNightMode(
+                                            enabled,
+                                            notifSettings.nightStartHour, notifSettings.nightStartMinute,
+                                            notifSettings.nightEndHour, notifSettings.nightEndMinute
+                                        )
+                                    }
+                                )
+                            }
+
+                            if (notifSettings.nightModeEnabled) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(stringResource(R.string.settings_night_from), style = MaterialTheme.typography.bodyLarge)
+                                    TextButton(onClick = { showStartPicker = true }, modifier = Modifier.widthIn(min = 92.dp)) {
+                                        Text("%02d:%02d".format(notifSettings.nightStartHour, notifSettings.nightStartMinute))
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(stringResource(R.string.settings_night_to), style = MaterialTheme.typography.bodyLarge)
+                                    TextButton(onClick = { showEndPicker = true }, modifier = Modifier.widthIn(min = 92.dp)) {
+                                        Text("%02d:%02d".format(notifSettings.nightEndHour, notifSettings.nightEndMinute))
+                                    }
+                                }
+                            }
+                        }
+                        SettingsPanel.Language -> {
+                            val languageOptions = listOf(
+                                "system" to stringResource(R.string.settings_language_system),
+                                "en" to "English",
+                                "zh" to "中文"
+                            )
+                            Column(
+                                Modifier.selectableGroup(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                languageOptions.forEach { (tag, label) ->
+                                    SettingsChoice(label, currentLanguage == tag) {
+                                        viewModel.saveLanguage(tag)
+                                        openPanel = null
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            context.getSystemService(LocaleManager::class.java).applicationLocales =
+                                                if (tag == "system") LocaleList.getEmptyLocaleList()
+                                                else LocaleList.forLanguageTags(tag)
+                                        } else {
+                                            val locale = if (tag == "system") {
+                                                android.content.res.Resources.getSystem().configuration.locales[0]
+                                            } else Locale.forLanguageTag(tag)
+                                            Locale.setDefault(locale)
+                                            @Suppress("DEPRECATION")
+                                            val cfg = Configuration(context.resources.configuration)
+                                            cfg.setLocale(locale)
+                                            @Suppress("DEPRECATION")
+                                            context.resources.updateConfiguration(cfg, context.resources.displayMetrics)
+                                            (context as? Activity)?.recreate()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        SettingsPanel.Data -> {
+                            val actions = listOf(
+                                R.string.data_export_csv to { exportCsvLauncher.launch("kegels-$today.csv") },
+                                R.string.data_backup to { exportBackupLauncher.launch("kegels-backup-$today.json") },
+                                R.string.data_restore to {
+                                    importBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                                }
+                            )
+                            actions.forEach { (label, action) ->
+                                Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                                    SettingsRow(stringResource(label), onClick = action)
+                                }
+                            }
+                        }
+                        SettingsPanel.Reminders -> {
+                            val interval = notifSettings.intervalMinutes
+                            val permissionLabel = stringResource(
+                                if (notificationsAllowed) R.string.permission_open_settings else R.string.permission_allow_notifications
+                            )
+                            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+                                Column {
+                                    SettingsRow(stringResource(R.string.settings_reminder_start), "%02d:%02d".format(notifSettings.startTime.hour, notifSettings.startTime.minute)) {
+                                        showReminderStart = true
+                                    }
+                                    SettingsDivider()
+                                    SettingsRow(
+                                        stringResource(R.string.settings_interval),
+                                        if (interval == 0) stringResource(R.string.settings_reminders_off)
+                                        else stringResource(R.string.settings_every_minutes, interval)
+                                    ) { openPanel = SettingsPanel.Interval }
+                                    SettingsDivider()
+                                    SettingsRow(
+                                        stringResource(R.string.settings_reminder_mode),
+                                        stringResource(notifSettings.mode.label)
+                                    ) { openPanel = SettingsPanel.Notification }
+                                    SettingsDivider()
+                                    SettingsRow(
+                                        stringResource(R.string.settings_night_mode),
+                                        if (notifSettings.nightModeEnabled)
+                                            "%02d:%02d – %02d:%02d".format(notifSettings.nightStartHour, notifSettings.nightStartMinute, notifSettings.nightEndHour, notifSettings.nightEndMinute)
+                                        else stringResource(R.string.settings_reminders_off)
+                                    ) { openPanel = SettingsPanel.Quiet }
+                                    SettingsDivider()
+                                    TextButton(onClick = {
+                                        if (!notificationsAllowed && Build.VERSION.SDK_INT >= 33) {
+                                            requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            })
+                                        }
+                                    }, modifier = Modifier.padding(horizontal = 5.dp)) { Text(permissionLabel) }
+                                }
+                            }
+                        }
+                        SettingsPanel.Notification -> {
+                            ReminderMode.entries.forEach { mode ->
+                                SettingsChoice(stringResource(mode.label), mode == notifSettings.mode) {
+                                    viewModel.saveReminderMode(mode)
+                                    openPanel = SettingsPanel.Reminders
+                                }
+                            }
+                            Text(stringResource(R.string.settings_heads_up_hint), style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = {
+                                val channelId = ensureReminderChannel(context, notifSettings.mode)
+                                context.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                    putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
+                                })
+                            }) { Text(stringResource(R.string.settings_open_channel)) }
+                        }
+                        SettingsPanel.Interval -> {
+                            val choices = listOf(
+                                "0" to R.string.settings_reminders_off,
+                                "30" to R.string.settings_interval_30min,
+                                "60" to R.string.settings_interval_1hr,
+                                "120" to R.string.settings_interval_2hr,
+                                "custom" to R.string.settings_interval_custom
+                            )
+                            choices.forEach { (key, label) ->
+                                SettingsChoice(stringResource(label), intervalKey == key) {
+                                    intervalKey = key
+                                    key.toIntOrNull()?.let {
+                                        viewModel.saveIntervalMinutes(it)
+                                        openPanel = SettingsPanel.Reminders
+                                    }
+                                }
+                            }
+                            if (intervalKey == "custom") {
+                                val minutes = customText.toIntOrNull()?.takeIf { it in 15..480 }
+                                val saveInterval = {
+                                    if (minutes != null) {
+                                        viewModel.saveIntervalMinutes(minutes)
+                                        openPanel = SettingsPanel.Reminders
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = customText,
+                                    onValueChange = { customText = it.filter(Char::isDigit).take(3) },
+                                    label = { Text(stringResource(R.string.settings_interval_custom_hint)) },
+                                    isError = customText.isNotEmpty() && minutes == null,
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { saveInterval() }),
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Button(onClick = saveInterval, enabled = minutes != null, modifier = Modifier.fillMaxWidth()) {
+                                    Text(stringResource(R.string.settings_save))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // ── Exercise Settings ──────────────────────────────────────────
-            Text(stringResource(R.string.settings_exercise), style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
+            StudioHeading(stringResource(R.string.settings_heading))
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.settings_kegels_per_minute), style = MaterialTheme.typography.bodyLarge)
-                Text("$kpm", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
+            Surface(shape = RoundedCornerShape(26.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    SettingsRow(
+                        stringResource(R.string.settings_reminders),
+                        icon = R.drawable.ic_reminder_bell, accent = StudioBlue
+                    ) { openPanel = SettingsPanel.Reminders }
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_exercise),
+                        icon = R.drawable.ic_fitness_center, accent = StudioGreen
+                    ) { openPanel = SettingsPanel.Training }
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_language),
+                        icon = R.drawable.ic_settings_language, accent = StudioPink
+                    ) { openPanel = SettingsPanel.Language }
+                    SettingsDivider()
+                    SettingsRow(
+                        stringResource(R.string.settings_data),
+                        icon = R.drawable.ic_settings_storage, accent = StudioYellow
+                    ) { openPanel = SettingsPanel.Data }
+                }
             }
-            Slider(
-                value = kpm.toFloat(), onValueChange = { kpm = it.roundToInt() },
-                valueRange = 10f..120f, steps = 21, modifier = Modifier.fillMaxWidth()
-            )
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
 
-            Spacer(Modifier.height(4.dp))
+private enum class SettingsPanel(val title: Int) {
+    Reminders(R.string.settings_reminders),
+    Training(R.string.settings_exercise),
+    Interval(R.string.settings_interval),
+    Notification(R.string.settings_reminder_mode),
+    Quiet(R.string.settings_night_mode),
+    Language(R.string.settings_language),
+    Data(R.string.settings_data);
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(stringResource(R.string.settings_total_kegels), style = MaterialTheme.typography.bodyLarge)
-                Text("$total", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary)
-            }
-            Slider(
-                value = total.toFloat(), onValueChange = { total = it.roundToInt() },
-                valueRange = 10f..300f, steps = 28, modifier = Modifier.fillMaxWidth()
-            )
+    val parent: SettingsPanel?
+        get() = when (this) {
+            Interval, Notification, Quiet -> Reminders
+            else -> null
+        }
+}
 
-            Text(
-                text = stringResource(R.string.session_duration_fmt, durationMin, durationRemSec),
-                style = MaterialTheme.typography.bodyMedium,
+private val ReminderMode.label: Int
+    get() = when (this) {
+        ReminderMode.SILENT -> R.string.reminder_mode_silent
+        ReminderMode.VIBRATE -> R.string.reminder_mode_vibrate
+        ReminderMode.SOUND -> R.string.reminder_mode_sound
+        ReminderMode.HEADS_UP -> R.string.reminder_mode_heads_up
+    }
+
+@Composable
+private fun SettingsIcon(icon: Int, accent: Color) {
+    Surface(shape = CircleShape, color = accent, contentColor = StudioInk) {
+        Icon(painterResource(icon), null, modifier = Modifier.padding(8.dp).size(17.dp))
+    }
+}
+
+@Composable
+private fun SettingsDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 14.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+    )
+}
+
+@Composable
+private fun SettingsRow(
+    title: String,
+    summary: String? = null,
+    icon: Int? = null,
+    accent: Color = Color.Transparent,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick)
+            .heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) SettingsIcon(icon, accent)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            if (summary != null) Text(
+                summary, style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(Modifier.height(12.dp))
-            Button(onClick = { viewModel.saveConfig(kpm, total) }, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.settings_save))
-            }
+        }
+        Icon(painterResource(R.drawable.ic_chevron_right), null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+    }
+}
 
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            // ── Reminder Interval ──────────────────────────────────────────
-            Text(stringResource(R.string.settings_interval), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-
-            val presets = listOf(
-                "30" to stringResource(R.string.settings_interval_30min),
-                "60" to stringResource(R.string.settings_interval_1hr),
-                "120" to stringResource(R.string.settings_interval_2hr),
-                "custom" to stringResource(R.string.settings_interval_custom)
-            )
-            presets.forEach { (key, label) ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    RadioButton(
-                        selected = intervalKey == key,
-                        onClick = {
-                            when (key) {
-                                "30" -> viewModel.saveIntervalMinutes(30)
-                                "60" -> viewModel.saveIntervalMinutes(60)
-                                "120" -> viewModel.saveIntervalMinutes(120)
-                                else -> { /* wait for user to enter value */ }
-                            }
-                        }
-                    )
-                    Text(text = label, style = MaterialTheme.typography.bodyLarge)
-                }
-                if (key == "custom" && intervalKey == "custom") {
-                    val customMinutes = customText.toIntOrNull()
-                    val isValid = customMinutes != null && customMinutes in 15..480
-                    OutlinedTextField(
-                        value = customText,
-                        onValueChange = { customText = it.filter { c -> c.isDigit() } },
-                        label = { Text(stringResource(R.string.settings_interval_custom_hint)) },
-                        isError = customText.isNotEmpty() && !isValid,
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(onDone = {
-                            if (isValid) viewModel.saveIntervalMinutes(customMinutes!!)
-                        }),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 48.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            // ── Do Not Disturb ─────────────────────────────────────────────
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(stringResource(R.string.settings_night_mode), style = MaterialTheme.typography.titleMedium)
-                Switch(
-                    checked = notifSettings.nightModeEnabled,
-                    onCheckedChange = { enabled ->
-                        viewModel.saveNightMode(
-                            enabled,
-                            notifSettings.nightStartHour, notifSettings.nightStartMinute,
-                            notifSettings.nightEndHour, notifSettings.nightEndMinute
-                        )
-                    }
+@Composable
+private fun SettingsChoice(title: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    ) {
+        Row(
+            Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton, onClick = onClick)
+                .heightIn(min = 50.dp).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                    selectedColor = MaterialTheme.colorScheme.onSurface
                 )
-            }
-
-            if (notifSettings.nightModeEnabled) {
-                Spacer(Modifier.height(4.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.settings_night_from), style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = { showStartPicker = true }) {
-                        Text("%02d:%02d".format(notifSettings.nightStartHour, notifSettings.nightStartMinute))
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(stringResource(R.string.settings_night_to), style = MaterialTheme.typography.bodyLarge)
-                    TextButton(onClick = { showEndPicker = true }) {
-                        Text("%02d:%02d".format(notifSettings.nightEndHour, notifSettings.nightEndMinute))
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            // ── Language ───────────────────────────────────────────────────
-            Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-
-            val languageOptions = listOf(
-                "system" to stringResource(R.string.settings_language_system),
-                "en" to "English",
-                "zh" to "中文"
             )
-            val segmentShape = RoundedCornerShape(50)
-            val borderColor = MaterialTheme.colorScheme.outline
-            val selectedBg = MaterialTheme.colorScheme.secondaryContainer
-            val selectedFg = MaterialTheme.colorScheme.onSecondaryContainer
-            val unselectedFg = MaterialTheme.colorScheme.onSurface
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp)
-                    .clip(segmentShape)
-                    .border(1.dp, borderColor, segmentShape)
-            ) {
-                languageOptions.forEachIndexed { index, (tag, label) ->
-                    if (index > 0) {
-                        Box(Modifier.width(1.dp).fillMaxHeight().background(borderColor))
-                    }
-                    val isSelected = currentLanguage == tag
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(if (isSelected) selectedBg else MaterialTheme.colorScheme.surface)
-                            .clickable {
-                                viewModel.saveLanguage(tag)
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    val localeManager = context.getSystemService(LocaleManager::class.java)
-                                    localeManager.applicationLocales = if (tag == "system") {
-                                        LocaleList.getEmptyLocaleList()
-                                    } else {
-                                        LocaleList.forLanguageTags(tag)
-                                    }
-                                } else {
-                                    if (tag == "system") {
-                                        // Use the real device locale from the unmodified system
-                                        // Resources — NOT Locale.getDefault() which may have been
-                                        // overridden by a previous language selection this session.
-                                        val systemLocale = android.content.res.Resources
-                                            .getSystem().configuration.locales[0]
-                                        Locale.setDefault(systemLocale)
-                                    } else {
-                                        val locale = Locale.forLanguageTag(tag)
-                                        Locale.setDefault(locale)
-                                        @Suppress("DEPRECATION")
-                                        val cfg = Configuration(context.resources.configuration)
-                                        cfg.setLocale(locale)
-                                        @Suppress("DEPRECATION")
-                                        context.resources.updateConfiguration(cfg, context.resources.displayMetrics)
-                                    }
-                                    (context as? Activity)?.recreate()
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSelected) selectedFg else unselectedFg,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            // ── Data Management ────────────────────────────────────────────
-            Text(stringResource(R.string.settings_data), style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(8.dp))
-
-            Button(
-                onClick = { exportCsvLauncher.launch("kegels-$today.csv") },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.data_export_csv))
-            }
-
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = { exportBackupLauncher.launch("kegels-backup-$today.json") },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.data_backup))
-            }
-
-            Spacer(Modifier.height(4.dp))
-            OutlinedButton(
-                onClick = { importBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*")) },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(stringResource(R.string.data_restore))
-            }
-
-            Spacer(Modifier.height(16.dp))
+            Text(title, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }
@@ -430,7 +589,7 @@ private fun TimePickerDialog(
     onConfirm: (hour: Int, minute: Int) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val state = rememberTimePickerState(initialHour = initialHour, initialMinute = initialMinute)
+    val state = rememberTimePickerState(initialHour = initialHour, initialMinute = initialMinute, is24Hour = true)
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
@@ -443,6 +602,6 @@ private fun TimePickerDialog(
                 Text(stringResource(android.R.string.cancel))
             }
         },
-        text = { TimePicker(state = state) }
+        text = { TimeInput(state = state) }
     )
 }

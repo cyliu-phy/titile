@@ -12,7 +12,7 @@ import cc.cyliu.kegels.data.repository.BackupRepository
 import cc.cyliu.kegels.data.repository.ExerciseConfigRepository
 import cc.cyliu.kegels.data.repository.NotificationSettings
 import cc.cyliu.kegels.data.repository.NotificationSettingsRepository
-import cc.cyliu.kegels.notifications.NotificationScheduler
+import cc.cyliu.kegels.data.repository.ReminderMode
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,7 +42,6 @@ class SettingsViewModel @Inject constructor(
     private val dataStore: DataStore<Preferences>,
     private val exerciseConfigRepository: ExerciseConfigRepository,
     private val notificationSettingsRepository: NotificationSettingsRepository,
-    private val notificationScheduler: NotificationScheduler,
     private val backupRepository: BackupRepository
 ) : ViewModel() {
 
@@ -83,8 +82,15 @@ class SettingsViewModel @Inject constructor(
     fun saveIntervalMinutes(minutes: Int) {
         viewModelScope.launch {
             notificationSettingsRepository.saveIntervalMinutes(minutes)
-            notificationScheduler.reschedule()
         }
+    }
+
+    fun saveReminderStart(hour: Int, minute: Int) {
+        viewModelScope.launch { notificationSettingsRepository.saveStartTime(hour, minute) }
+    }
+
+    fun saveReminderMode(mode: ReminderMode) {
+        viewModelScope.launch { notificationSettingsRepository.saveMode(mode) }
     }
 
     fun saveNightMode(
@@ -98,7 +104,6 @@ class SettingsViewModel @Inject constructor(
             notificationSettingsRepository.saveNightMode(
                 enabled, startHour, startMinute, endHour, endMinute
             )
-            notificationScheduler.reschedule()
         }
     }
 

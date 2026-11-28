@@ -20,7 +20,8 @@ class SessionRepository @Inject constructor(
         startTimeMs: Long,
         endTimeMs: Long,
         plannedCount: Int,
-        completedCount: Int
+        completedCount: Int,
+        durationSeconds: Long
     ) {
         if (completedCount == 0) return
         val zone = ZoneId.systemDefault()
@@ -34,7 +35,7 @@ class SessionRepository @Inject constructor(
                 endTime = endDt.format(formatter),
                 plannedCount = plannedCount,
                 completedCount = completedCount,
-                durationSeconds = (endTimeMs - startTimeMs) / 1000
+                durationSeconds = durationSeconds
             )
         )
     }
