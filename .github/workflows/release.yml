@@ -100,13 +100,9 @@ jobs:
       - name: Upload Release APK
         uses: actions/upload-artifact@v6
         with:
-          name: kegels-${{ steps.version.outputs.name }}
+          name: release-apk
           path: dist/${{ steps.version.outputs.apk }}
           if-no-files-found: error
-
-    outputs:
-      name: ${{ steps.version.outputs.name }}
-      apk: ${{ steps.version.outputs.apk }}
 
   publish:
     name: Publish tagged GitHub Release
@@ -120,13 +116,13 @@ jobs:
       - name: Download signed APK
         uses: actions/download-artifact@v7
         with:
-          name: kegels-${{ needs.build.outputs.name }}
+          name: release-apk
           path: dist
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
-          name: Kegels ${{ needs.build.outputs.name }}
-          files: dist/${{ needs.build.outputs.apk }}
+          name: Kegels ${{ github.ref_name }}
+          files: dist/*.apk
           fail_on_unmatched_files: true
           generate_release_notes: true
