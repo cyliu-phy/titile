@@ -1,84 +1,63 @@
-# Kegels
+# Kegels for Android
 
-A clean, distraction-free Android app for Kegel exercise training. Track your sessions, build streaks, and unlock achievements as you progress.
+Follow a guided Kegel session at your own pace, see your progress, and set reminders that fit your day. Training history and preferences are stored on your device.
 
-## Features
+**[Download the latest APK](https://github.com/cyliu-phy/titile/releases/latest)** from GitHub Releases. Requires Android 12 or newer.
 
-- **Guided exercise sessions** — animated circle pulses at your chosen tempo to guide contract/relax phases
-- **Customisable settings** — adjust kegels per minute (10–120) and total reps per session (10–300)
-- **Statistics dashboard** — 91-day heatmap calendar, hourly breakdown bar chart, and 7-day weekly trend bar chart
-- **Achievement medals** — 9 milestone medals (100 → 100,000 reps) that unlock with a congratulation popup
-- **Smart reminders** — configurable notification interval with Do Not Disturb window (default: 22:00–07:00)
-- **Language support** — English and Chinese (简体中文), switchable at runtime
-- **Onboarding** — guided introduction on first launch
+## What you can do
+
+- **Train with a visual guide.** Start from the home screen, get ready with a three-second countdown, then follow the full-screen relax and contract cues. The ring shows how far you are through each phase.
+- **Set your own pace.** Choose 10–120 reps per minute and 10–300 reps per session. Pause and pick up in the same phase, or finish early and save what you completed.
+- **See progress over time.** Check your daily totals, streak, activity calendar, weekly trend, hourly distribution, and achievements.
+- **Start reminders when it suits you.** Set a daily start time, a repeat interval, and quiet hours. Choose a silent notification, vibration, sound, or an Android heads-up banner.
+- **Manage your data and language.** Switch between English and Simplified Chinese. Export training history as CSV, or back it up and restore it in the app.
 
 ## Screenshots
 
-_Coming soon_
+| Home | Guided training | Progress | Settings |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/home.png" alt="Home with a start button, daily total, and next reminder" width="190"> | <img src="docs/screenshots/training.png" alt="Full-screen relax phase with the animated flower and progress ring" width="190"> | <img src="docs/screenshots/progress.png" alt="Progress with an activity calendar and expandable charts" width="190"> | <img src="docs/screenshots/settings.png" alt="Settings with entries for reminders, training, language, and data management" width="190"> |
 
-## Requirements
+## For developers
 
-- Android 8.0 (API 31) or higher
-- No internet permission required — all data stays on device
+The app uses Kotlin, Jetpack Compose and Material 3, with Hilt for dependency injection, Room for session history, DataStore for preferences, and WorkManager for reminders. See the [UI design guidelines](docs/ui-design-guidelines.md) for interaction and visual conventions.
 
-## Tech Stack
+### Build and test
 
-| Layer | Library |
-|-------|---------|
-| UI | Jetpack Compose + Material 3 |
-| Architecture | MVVM + Hilt DI |
-| Navigation | Navigation Compose |
-| Database | Room |
-| Preferences | DataStore |
-| Background | WorkManager |
-
-## Building
-
-### Debug APK
+Use JDK 21, Android SDK Platform 36, and Android SDK Build Tools 35.0.0. Set `JAVA_HOME` and `ANDROID_HOME`, then use the Gradle Wrapper.
 
 ```bash
-./gradlew assembleDebug
+bash gradlew :app:assembleDebug :app:testDebugUnitTest
+bash gradlew :app:assembleRelease
 ```
 
-### Release APK (local, unsigned)
-
-```bash
-./gradlew assembleRelease
-```
-
-### Release APK (signed, for distribution)
-
-Set the following environment variables before building:
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`. The local Release APK is unsigned by default. To sign it, provide a keystore and its credentials through the environment.
 
 ```bash
 export KEYSTORE_PATH=/path/to/release.keystore
 export SIGNING_STORE_PASSWORD=your_store_password
 export SIGNING_KEY_ALIAS=your_key_alias
 export SIGNING_KEY_PASSWORD=your_key_password
-./gradlew assembleRelease
+bash gradlew :app:assembleRelease
 ```
 
-## CI / CD
+### GitHub Actions and releases
 
-Every push to `main` builds a signed Release APK and uploads it to the workflow run's **Artifacts**. You can also run **Build & Release APK** manually from the Actions tab.
-
-Pushing a version tag builds the same signed APK and publishes it as a GitHub Release automatically.
+Pushes to `main` build a signed Release APK and upload it to the workflow run’s **Artifacts**. You can also run **Build & Release APK** manually from the Actions tab. Pushing a new version tag publishes the signed APK to **Releases**.
 
 ```bash
 git tag v1.2.3
 git push origin v1.2.3
 ```
 
-Version tags use `vMAJOR.MINOR.PATCH`, with minor and patch values below 100. Builds from `main` use the nearest version tag's version code and append the short commit SHA to the display version.
+Version tags use `vMAJOR.MINOR.PATCH`, with minor and patch values below 100. Builds from `main` use the nearest version tag’s version code and append the short commit SHA to the display version.
 
-Required repository secrets:
-
-| Secret | Description |
-|--------|-------------|
+| Repository secret | Purpose |
+| --- | --- |
 | `KEYSTORE_BASE64` | Base64-encoded release keystore |
-| `STORE_PASSWORD` | Keystore store password |
-| `KEY_ALIAS` | Key alias inside the keystore |
-| `KEY_PASSWORD` | Key password |
+| `STORE_PASSWORD` | Keystore password |
+| `KEY_ALIAS` | Alias of the signing key |
+| `KEY_PASSWORD` | Signing key password |
 
 ## License
 
